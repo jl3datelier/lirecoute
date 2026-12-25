@@ -56,7 +56,7 @@ shelf=async function(){
   item.className='item';o.className='cover';d.className='del';o.setAttribute('aria-label','Ouvrir '+title);
   const plain=()=>{const s=document.createElement('span');s.textContent=title;o.style.background=colors[[...title].reduce((x,c)=>x+c.charCodeAt(0),0)%colors.length];o.replaceChildren(s)};
   if(src){const im=new Image();im.alt='';im.onerror=plain;im.src=src;o.append(im)}else plain();
-  o.onclick=()=>{openBook(b);scrollBy({top:$('shelf').getBoundingClientRect().bottom,behavior:'smooth'})};
+  o.onclick=()=>{openBook(b)};
   t.textContent=title;d.textContent='Retirer';
   d.onclick=async()=>{if(d.textContent==='Retirer'){d.textContent='Confirmer';return}await tx('readwrite',x=>x.delete(keys[n]));shelf()};
   const w=document.createElement('button');w.className='del';w.textContent='Couverture';w.onclick=()=>find(keys[n],title);
@@ -102,4 +102,15 @@ async function search(){
 }
 $('qgo').onclick=search;$('qx').onclick=()=>dlg.close();
 $('q').onkeydown=e=>{if(e.key==='Enter')search()};
+const look=document.createElement('style');
+look.textContent='#shelf{gap:1.25rem 0;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr))}.item{border-bottom:0;padding:0}.cover{height:10rem;aspect-ratio:auto;margin:0 .6rem;box-shadow:3px 0 6px #0006}.item small{order:1;padding:0 .6rem;margin-top:.6rem}.cover+small+button{order:2}.item button.del{order:2;margin:.2rem .6rem 0}.cover::after{content:""}.item .cover{position:relative}.item::before{content:"";order:0;height:14px;margin-top:10rem;background:linear-gradient(#b98552,#70482a);box-shadow:0 5px 8px #0005}.item .cover{position:absolute;width:calc(100% - 1.2rem)}.item{position:relative}#shelf:empty{display:block}#shelf:empty::before{content:"Votre bibliothèque est vide. Touchez « Ouvrir un livre » pour poser le premier sur l’étagère.";display:block;padding:5rem 1rem 1rem;text-align:center;border-bottom:14px solid #94653d}body:not(.reading) .book,body:not(.reading) #list,body:not(.reading) #home,body.reading #shelf,body.reading label[for=files],body.reading main>p,body.reading main>button:not(#home){display:none}';
+document.head.append(look);
+const home=document.createElement('button'),resumeBtn=document.createElement('button');
+home.id='home';home.textContent='← Bibliothèque';
+resumeBtn.textContent='Revenir au livre en cours';resumeBtn.hidden=true;resumeBtn.style.marginLeft='.5rem';
+document.querySelector('h1').after(home);filter.after(resumeBtn);
+home.onclick=()=>{document.body.classList.remove('reading');resumeBtn.hidden=false;shelf()};
+resumeBtn.onclick=()=>document.body.classList.add('reading');
+const open0=openBook;
+openBook=l=>{document.body.classList.add('reading');scrollTo(0,0);return open0(l)};
 })();
