@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#17233b">
+<link rel="icon" href="icon-192.png">
+<title>Lirécoute, lecteur de livres audio</title>
+<meta name="claude:search" content="Un lecteur de livres audio pour les fichiers de son propre appareil. On choisit les fichiers, on écoute par chapitre, avec reprise de la position, vitesse réglable et minuterie de sommeil. Présentation sobre avec un ruban marque-page.">
+<style>
+:root{box-sizing:border-box;--bg:#eef1f4;--card:#fff;--ink:#17233b;--soft:#56627a;--line:#cdd4de;--rib:#a8243f;--on:#fff;color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111a2c;--card:#1a2540;--ink:#e8ecf5;--soft:#a3aec6;--line:#35425f;--rib:#f0788d;--on:#17233b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#111a2c;--card:#1a2540;--ink:#e8ecf5;--soft:#a3aec6;--line:#35425f;--rib:#f0788d;--on:#17233b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:44rem;margin:auto;padding:1.25rem}
+h1{font:600 1.9rem/1.2 Georgia,serif;margin:.5rem 0}
+.book{position:relative;background:var(--card);border-radius:4px 14px 14px 4px;border-left:8px solid var(--ink);padding:1.25rem;margin:1rem 0}
+.book::after{content:"";position:absolute;top:0;right:1.2rem;width:22px;height:48px;background:var(--rib);clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
+#now{font:1.25rem Georgia,serif;margin:0 2.5rem 1rem 0;overflow-wrap:anywhere}
+button,select,.pick{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .8rem;cursor:pointer}
+.pick{display:inline-block;background:var(--ink);color:var(--card)}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input:focus-visible+.pick,button:focus-visible,select:focus-visible{outline:3px solid var(--rib);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--rib)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap}
+.ctl{justify-content:center;margin:1rem 0}
+#play{background:var(--rib);color:var(--on);border:0;min-width:7.5rem;font-weight:600}
+small,.soft{color:var(--soft)}
+ol{padding:0;list-style-position:inside}
+li button{width:100%;text-align:left;margin-bottom:.35rem;overflow-wrap:anywhere}
+li button[aria-current=true]{border-color:var(--rib);border-width:2px;font-weight:600}
+ol{list-style:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Lirécoute</h1>
+<p class="soft">Choisissez tous les fichiers d’un livre. Ils sont gardés sur votre appareil.</p>
+<input type="file" id="files" accept="audio/*,.m4b,.m4a,.mp3,.epub,application/epub+zip" multiple><label class="pick" for="files">Ouvrir un livre</label>
+<div id="shelf"></div>
+<section class="book">
+<p id="now">Aucun livre ouvert</p>
+<input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position dans le chapitre">
+<div class="row"><small id="cur">0:00</small><small id="dur">0:00</small></div>
+<div class="row ctl">
+<button id="prev" aria-label="Chapitre précédent">⏮</button>
+<button id="back">−30 s</button>
+<button id="play">Lecture</button>
+<button id="fwd">+30 s</button>
+<button id="next" aria-label="Chapitre suivant">⏭</button>
+</div>
+<div class="row">
+<label>Vitesse <select id="speed"></select></label>
+<label>Minuterie <select id="sleep"><option value="0">Non</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
+</div>
+<small id="msg" role="status"></small>
+</section>
+<ol id="list"></ol>
+</main>
+<audio id="a" preload="metadata"></audio>
+<script>
+const $=id=>document.getElementById(id),a=$('a');
+let files=[],i=0,key='',url='',resume=0,timer=0,lastSave=0,ready=false;
+const get=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const set=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const fmt=s=>{if(!isFinite(s))return'0:00';s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
+for(const v of [0.75,1,1.25,1.5,1.75,2]){$('speed').add(new Option(String(v).replace('.',',')+' ×',v))}
+$('speed').value=get('speed')||1;
+function save(){if(key&&ready)set(key,{name:files[i].name,t:a.currentTime})}
+function load(n,t,go){
+ if(n<0||n>=files.length)return;
+ i=n;resume=t;ready=false;
+ if(url)URL.revokeObjectURL(url);
+ url=URL.createObjectURL(files[i]);a.src=url;
+ $('now').textContent=files[i].name.replace(/\.[^.]+$/,'');
+ $('msg').textContent='';
+ [...$('list').querySelectorAll('button')].forEach((b,k)=>b.setAttribute('aria-current',k===i));
+ if(go)start();
+}
+function start(){a.play().catch(()=>{$('msg').textContent='Appuyez sur Lecture pour démarrer.'})}
+function openBook(list){
+ save();
+ files=[...list].sort((x,y)=>x.name.localeCompare(y.name,'fr',{numeric:true}));
+ key='livre:'+files.length+':'+files[0].name+':'+files[0].size;
+ $('list').replaceChildren(...files.map((f,n)=>{const li=document.createElement('li'),b=document.createElement('button');b.textContent=f.name.replace(/\.[^.]+$/,'');b.onclick=()=>{save();load(n,0,true)};li.append(b);return li}));
+ const s=get(key),n=s?files.findIndex(f=>f.name===s.name):-1;
+ load(Math.max(n,0),n<0?0:s.t,false);
+ if(n>=0)$('msg').textContent='Reprise à '+fmt(s.t)+'.';
+}
+const db=new Promise((ok,ko)=>{const r=indexedDB.open('marquepage',1);r.onupgradeneeded=()=>r.result.createObjectStore('books');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
+const tx=async(mode,fn)=>{const d=await db;return new Promise((ok,ko)=>{const t=d.transaction('books',mode),r=fn(t.objectStore('books'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>ko(t.error)})};
+async function shelf(){
+ const keys=await tx('readonly',o=>o.getAllKeys()),books=await tx('readonly',o=>o.getAll());
+ $('shelf').replaceChildren(...books.map((b,n)=>{const row=document.createElement('p'),o=document.createElement('button'),d=document.createElement('button');row.className='row';o.textContent=b[0].name.replace(/\.[^.]+$/,'');o.onclick=()=>openBook(b);d.textContent='Retirer';d.onclick=async()=>{if(d.textContent==='Retirer'){d.textContent='Confirmer';return}await tx('readwrite',x=>x.delete(keys[n]));shelf()};row.append(o,d);return row}));
+}
+$('files').onchange=async e=>{
+ if(!e.target.files.length)return;
+ openBook(e.target.files);
+ e.target.value='';
+ try{
+  if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist();
+  await tx('readwrite',o=>o.put(files,key));await shelf();
+ }catch(x){$('msg').textContent='Livre ouvert, mais pas enregistré : espace insuffisant ou stockage bloqué.'}
+};
+shelf().catch(()=>{});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+a.onloadedmetadata=()=>{a.currentTime=resume;a.playbackRate=+$('speed').value;ready=true;$('dur').textContent=fmt(a.duration)};
+a.ontimeupdate=()=>{$('cur').textContent=fmt(a.currentTime);$('seek').value=a.duration?a.currentTime/a.duration*1000:0;if(Date.now()-lastSave>3000){lastSave=Date.now();save()}};
+a.onplay=()=>$('play').textContent='Pause';
+a.onpause=()=>{$('play').textContent='Lecture';save()};
+a.onended=()=>{if(i<files.length-1)load(i+1,0,true)};
+a.onerror=()=>{$('msg').textContent='Ce fichier ne peut pas être lu. Il est peut-être protégé ou dans un format non pris en charge.'};
+const toggle=()=>{if(!files.length){$('msg').textContent='Ouvrez d’abord un livre.';return}a.paused?start():a.pause()};
+const jump=d=>{if(ready){a.currentTime=Math.min(Math.max(a.currentTime+d,0),a.duration||0);save()}};
+$('play').onclick=toggle;
+$('back').onclick=()=>jump(-30);
+$('fwd').onclick=()=>jump(30);
+$('prev').onclick=()=>{save();load(i-1,0,!a.paused)};
+$('next').onclick=()=>{save();load(i+1,0,!a.paused)};
+$('seek').oninput=e=>{if(ready&&isFinite(a.duration))a.currentTime=e.target.value/1000*a.duration};
+$('speed').onchange=e=>{a.playbackRate=+e.target.value;set('speed',+e.target.value)};
+$('sleep').onchange=e=>{clearTimeout(timer);const m=+e.target.value;if(m)timer=setTimeout(()=>{a.pause();e.target.value='0';$('msg').textContent='Minuterie terminée, lecture en pause.'},m*60000)};
+window.addEventListener('pagehide',save);
+if('mediaSession'in navigator){for(const [k,f] of [['play',start],['pause',()=>a.pause()],['seekbackward',()=>jump(-30)],['seekforward',()=>jump(30)]]){try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}}}
+</script>
+<script src="epub.js"></script>
+<script src="library.js"></script>
+</body>
+</html>
